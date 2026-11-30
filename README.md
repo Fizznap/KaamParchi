@@ -20,7 +20,7 @@ For local development with Node.js 20 or newer, run `node server.mjs` and open t
 2. Say “किचन का नल ठीक करना है विजिट डेढ़ सौ मजदूरी 400 और पार्ट्स 300 तक”. The expected estimate is ₹150 visit, ₹400 labour, and parts up to ₹300. Confirm the worker readback or correct a labelled field. **Enter details** and **Load sample estimate** also lead into the real review flow.
 3. Pass the phone to the customer. Say “मान्य आहे” or tap the approval showing the maximum in the customer’s language. The adjacent decline button returns the estimate for editing. Requesting a revision reopens worker review before a new customer agreement.
 4. Say “वाल्व बदलना पड़ेगा। पार्ट्स का कुल खर्च अब चार सौ बीस होगा।” The proposed maximum is ₹970. A refusal, silence or pending change leaves the approved ₹850 maximum in effect. **Talk** lets either participant discuss the proposal before deciding.
-5. For the approved example, say “काम पूरा। पार्ट्स तीन सौ अस्सी के लगे।” The final bill is ₹930. Actual parts over the cap trigger a fresh approval. Say “आठ सौ रुपये नकद मिले” and confirm to produce a dated receipt with ₹800 paid and ₹130 due. Use **Share receipt** for the native share sheet or a text download.
+5. For the approved example, say “काम पूरा। पार्ट्स तीन सौ अस्सी के लगे।” The final bill is ₹930. Actual parts over the cap trigger a fresh approval. Say “आठ सौ रुपये नकद मिले” and confirm to produce a dated receipt with ₹800 paid and ₹130 due. Use **Share or download receipt** to share the work slip as a PDF attachment, download the same PDF, or print the slip. The phone generates the file locally. File sharing depends on the browser.
 6. Open **Activity** for timestamps. The active work slip survives refreshes on the same browser and origin. Starting a new order replaces the previous slip after confirmation.
 
 ## Bilingual captions
@@ -42,7 +42,13 @@ With the page already loaded, on-screen entry, order calculations, the phraseboo
 
 ## Optional OpenAI estimate dictation
 
-Provide `OPENAI_API_KEY` in the **server process environment**, then run `node server.mjs`. Docker Compose also accepts it from the shell or a local `.env` file next to `docker-compose.yml`. Leave the variable unset to run the keyless workflow. The image build excludes `.env` and `.env.*`.
+On Windows, run the following in the project directory to open a masked key-entry dialog:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Set-OpenAIKey.ps1
+```
+
+Paste your project key from the [OpenAI API keys page](https://platform.openai.com/api-keys) into the dialog and select **Save key**. It writes the key to the Git-ignored project `.env`. Restart the server and refresh the app. With Node 20.12 or newer, `node server.mjs` reads this file at startup. An existing server environment variable takes precedence. On earlier Node 20 releases, supply `OPENAI_API_KEY` in the server process environment. Docker Compose also accepts it from the shell or a local `.env` file next to `docker-compose.yml`. Leave the variable unset to run the keyless workflow. The image build excludes `.env` and `.env.*`.
 
 In a Hindi or Marathi worker draft, the optional OpenAI button appears when the server reports a configured key. Allow audio, speak the estimate, and tap Finish. Recording stops after 20 seconds at most. Cancel discards the turn. After transcription, the worker can decline online extraction and use the local field parser. If transcription itself is unavailable, the worker can use the main mic or enter details. An already-recorded clip is never forwarded to another provider automatically.
 
@@ -80,7 +86,7 @@ Run the suite from the project directory:
 node --test
 ```
 
-The suite has **39 automated tests**. It covers labelled and ambiguous amounts, consent scope, failed handoff and proposal readbacks, changes above the approved cap, duplicate approvals, partial payments, and resuming at handover or payment review. Proxy tests use a local HTTP server and simulated upstream responses for limits, timeouts, cancellation, invalid evidence, fallback and stale results. No API key or live microphone is required.
+The suite has **40 automated tests**. It covers labelled and ambiguous amounts, consent scope, failed handoff and proposal readbacks, changes above the approved cap, duplicate approvals, partial payments, and resuming at handover or payment review. Proxy tests use a local HTTP server and simulated upstream responses for limits, timeouts, cancellation, invalid evidence, fallback and stale results. No API key or live microphone is required.
 
 ## Handset validation plan
 

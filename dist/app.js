@@ -1,9 +1,10 @@
-import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,receipt,amountOK,MAX} from './order.js';
+import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,amountOK,MAX} from './order.js';
 import {parseEstimate,parseAmount,parseDecision,parseWorkAction,changeReason,amountChoices,fieldAmounts,spoken} from './language.js';
 import {cloudCopy,recordEstimate,cloudRequest,draftReadings} from './cloud.js';
 import {permission,resetPermissions} from './privacy.js';
 import {translateCaption as lookupCaption} from './captions.js';
 import {speak as readAloud,listen as recognize,stopVoice,speechInputAvailable} from './voice.js';
+import {receiptDetails,receiptFile} from './receipt-slip.js';
 import {paintIcons,icon} from './icons.js';
 
 const $=id=>document.getElementById(id);
@@ -67,6 +68,17 @@ function line(label,value,cls=''){return '<div class="row '+cls+'"><span>'+esc(l
 function btn(key,title,cls='plain'){return '<button class="'+cls+'" data-do="'+key+'">'+esc(title)+'</button>';}
 function op(title,body,actions=''){return '<h2>'+esc(title)+'</h2>'+body+(actions?'<div class="actions">'+actions+'</div>':'');}
 function stageIndex(){return {draft:0,review:0,handover:1,active:2,changeReview:2,bill:3,paymentReview:3,receipt:3}[order.stage];}
+function issuedSlip(slip){
+  let html='<div class="issued-slip"><div class="slip-id">KaamParchi · '+esc(slip.id)+'</div><h3>'+esc(slip.job)+'</h3><p class="slip-date">Issued '+esc(slip.issued)+'</p>';
+  for(const section of slip.sections){
+    html+='<section class="slip-section"><h4>'+esc(section.title)+'</h4>';
+    if(section.date)html+='<p class="slip-date">'+esc(section.date)+'</p>';
+    for(const row of section.rows)html+=line(row.label,row.value,row.strong?'sumrow':'');
+    if(section.note)html+='<p class="slip-note">'+esc(section.note)+'</p>';
+    html+='</section>';
+  }
+  return html+'</div>';
+}
 function render(){
   const s=order.stage;const [title,copy,,manual]=titles[s];
   $('today').textContent=new Date().toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'long'});
@@ -83,9 +95,8 @@ function render(){
   if(order.original){slip+=line('Original maximum',money(d.visit+d.labour+d.parts));}
   slip+=line('Maximum total',completeDraft(d)?money(ceiling(order)):'—','sumrow');
   if(order.actual!==null)slip+=line('Actual parts',money(order.actual))+line('Final charges',money(total(order)));
-  if(s==='receipt')slip+=line('Paid · '+order.method,money(order.paid))+line('Balance due',money(balance(order)),'sumrow');
   if(order.changes.length)slip+='<ul class="changes">'+order.changes.map(c=>'<li>'+esc(money(c.from)+' → '+money(c.to)+' · '+c.status)+'<br>'+esc(c.reason)+'</li>').join('')+'</ul>';
-  $('slip').innerHTML=slip;$('samplebox').hidden=Boolean(draftPartial()||order.original);
+  $('slip').innerHTML=s==='receipt'?issuedSlip(receiptDetails(order)):slip;$('samplebox').hidden=Boolean(draftPartial()||order.original);
   let panel='';
   if(ambiguous){panel=op('Which amount did you mean?','<p>'+esc(spoken(roleLang(),'choose',{choices:ambiguous.choices,field:ambiguous.field}))+'</p>',ambiguous.choices.map((n,i)=>btn('choice'+i,money(n),'plain option')).join(''));}
   else if(s==='draft'&&draftPartial())panel=op('Complete the estimate','<p class="opcopy">'+esc(spoken(roleLang(),'missing',{field:askField||fields.find(k=>d[k]===null||d[k]==='')||'job'}))+'</p>',btn('editForm','Enter details'));
@@ -102,7 +113,7 @@ function render(){
     panel=op(copy.title,'<p class="opcopy">'+esc(c.reason)+'</p><div class="proposal">'+line('Currently approved',money(ceiling(order)))+line('Parts limit',money(c.from)+' → '+money(c.to))+line('Increase','+'+money(c.to-c.from))+line('Proposed maximum',money(fixed(order)+c.to))+'</div>',btn('approveChange',copy.approve,'decision')+btn('decline',copy.decline,'decision')+btn('discuss',copy.question));
   } else if(s==='bill')panel=op('Final charges',line('Visit charge',money(d.visit))+line('Labour',money(d.labour))+line('Actual parts',money(order.actual))+line('Final bill',money(total(order)),'sumrow'),btn('paymentForm','Enter payment','solid'));
   else if(s==='paymentReview')panel=op('Payment review',line(order.method+' received',money(order.offered))+line('Balance after payment',money(total(order)-order.offered)),btn('pay','Confirm payment','solid')+btn('paymentForm','Correct amount'));
-  else if(s==='receipt')panel=op('Dated receipt','<p class="subtle">'+esc(dateStr(order.closed))+'</p><pre class="receipttext">'+esc(receipt(order))+'</pre>',btn('share','Share receipt','solid')+btn('customerReplay','Replay for customer')+btn('new','New work order'));
+  else if(s==='receipt')panel=op('Dated receipt',line('Final bill',money(total(order)))+line('Balance due',money(balance(order)),'sumrow'),btn('share','Share or download receipt','solid')+btn('customerReplay','Replay for customer')+btn('new','New work order'));
   if(cloudEnabled && cloudCopy[prefs.worker] && ['draft','review'].includes(s) && !ambiguous){
     const copy=cloudCopy[prefs.worker];
     const controls=cloudSession?(cloudSession.finish?btn('cloudFinish',copy.finish,'solid'):'')+btn('cloudCancel',copy.cancel):btn('cloudStart',copy.start);
@@ -397,12 +408,34 @@ function talk(){
   };
   $('dialog').addEventListener('close',()=>{seq++;clearTimeout(delay);aborter?.abort();},{once:true});
 }
+let preparedReceipt;
 async function share(){
-  const text=receipt(order);if(!text)return;
-  if(navigator.share){try{await navigator.share({title:'KaamParchi receipt '+order.id,text});return;}catch(e){if(e.name==='AbortError')return;}}
-  modal('Share receipt','<pre class="receipttext">'+esc(text)+'</pre>','Download receipt',()=>{
-    const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=order.id+'-receipt.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);closeDialog();
-  });
+  if(order.stage!=='receipt')return;
+  const current=order;
+  modal('Export work slip','<p class="slip-id">'+esc(current.id)+'</p><div class="actions"><button type="button" class="solid" id="sharePdf" hidden>Share PDF</button><button type="button" class="plain" id="downloadPdf" disabled>Download PDF</button><button type="button" class="plain" id="printSlip">Print</button></div><p id="pdfStatus" role="status">Preparing receipt…</p>','',null);
+  const download=$('downloadPdf'),nativeShare=$('sharePdf'),status=$('pdfStatus');
+  $('printSlip').onclick=()=>{closeDialog();window.print();};
+  try{
+    if(preparedReceipt?.order!==current)preparedReceipt={order:current,file:receiptFile(receiptDetails(current))};
+    const file=await preparedReceipt.file;
+    if(!download.isConnected||!$('dialog').open||order!==current)return;
+    status.textContent='';download.disabled=false;
+    download.onclick=()=>{
+      const url=URL.createObjectURL(file),link=document.createElement('a');
+      link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    };
+    if(navigator.canShare?.({files:[file]})){
+      nativeShare.hidden=false;
+      nativeShare.onclick=async()=>{
+        try{await navigator.share({files:[file],title:'KaamParchi · '+current.id});}
+        catch(error){if(error.name!=='AbortError')status.textContent='Sharing is unavailable. Choose Download PDF.';}
+      };
+    }
+  }catch{
+    if(preparedReceipt?.order===current)preparedReceipt=null;
+    status.textContent='Could not prepare the PDF. Use Print to print or save the work slip.';
+  }
 }
 function manualEntry(){
   stop();

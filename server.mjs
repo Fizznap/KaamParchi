@@ -5,6 +5,11 @@ import path from 'node:path';
 
 import {cloudProxy} from './cloud-api.mjs';
 
+const envFile=fileURLToPath(new URL('./.env',import.meta.url));
+if(!process.env.OPENAI_API_KEY && typeof process.loadEnvFile==='function'){
+  try{process.loadEnvFile(envFile);}
+  catch(error){if(error.code!=='ENOENT')throw new Error('Could not read the project .env file.');}
+}
 const apiKey=process.env.OPENAI_API_KEY;
 const handleCloud=cloudProxy({apiKey});
 const root = fileURLToPath(new URL('./dist/', import.meta.url));
