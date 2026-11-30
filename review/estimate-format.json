@@ -1,0 +1,70 @@
+{
+  "type": "json_schema",
+  "name": "repair_estimate_suggestion",
+  "strict": true,
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "job": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "visit": {
+        "$ref": "#/$defs/reading"
+      },
+      "labour": {
+        "$ref": "#/$defs/reading"
+      },
+      "parts": {
+        "$ref": "#/$defs/reading"
+      }
+    },
+    "required": [
+      "job",
+      "visit",
+      "labour",
+      "parts"
+    ],
+    "$defs": {
+      "reading": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "amount",
+          "alternatives",
+          "confidence",
+          "evidence"
+        ]
+      }
+    }
+  }
+}

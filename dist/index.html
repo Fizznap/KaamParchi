@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#153e32"><title>KaamParchi · Work order</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="sitehead"><div class="headinner">
+  <a class="brand" href="./" aria-label="KaamParchi home"><span class="brandicon" data-i="receipt"></span>Kaam<span class="brandlast">Parchi</span></a>
+  <nav aria-label="Main"><button id="workspace" class="navlink selected"><i data-i="work"></i>Workspace</button><button class="navlink" id="activity"><i data-i="history"></i>Activity</button></nav>
+  <button class="headlang" id="languages"><i data-i="globe"></i><span>Languages</span></button>
+</div></header>
+<main>
+  <div class="pagehead"><div><p class="eyebrow"><b class="tinyline"></b> WORKSPACE</p><h1>Work order</h1></div><div class="dateblock"><span id="today"></span><small id="saved"><b></b>Saved on this device</small></div></div>
+  <div class="columns"><div class="flow">
+    <ol class="steps" aria-label="Progress"></ol>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="gridpaper"></div><img class="toolart" src="toolbox.webp" alt="">
+      <div class="hero-content"><span class="rolepill"><b></b><span id="role"></span></span>
+      <h2 id="hero-title"></h2><p id="hero-copy"></p>
+      <div class="micgroup"><button id="mic" class="micbtn"><i data-i="mic"></i><span>Start speaking</span></button><button id="manual" class="manual"></button></div></div>
+    </section>
+    <div id="status" role="status" hidden></div>
+    <section id="operation" class="whitepanel" hidden></section>
+    <section class="whitepanel talk"><div class="panelhead"><div class="titlepair"><span class="tile" data-i="conversation"></span><h2>Conversation</h2></div><button id="talkbtn" class="lite"><i data-i="speech"></i>Talk</button></div>
+    <div class="twolangs"><span id="workerLang"></span><i data-i="switch"></i><span id="customerLang"></span></div>
+    <div id="captionpanel" aria-live="polite"></div>
+    <div class="caption-actions"><button id="replay" class="textbtn"><i data-i="volume"></i>Replay prompt</button><button id="captionprefs" class="textbtn"><i data-i="settings"></i>Caption settings</button></div>
+    </section>
+  </div>
+  <aside class="side"><section class="slip"><div class="sliptop"><div class="titlepair"><i data-i="receipt"></i><strong>Work slip</strong></div><small id="sliptag"></small></div><div id="slip"></div></section>
+  <section class="samplebox" id="samplebox"><div class="titlepair"><span class="tile warm" data-i="tools"></span><h3>Try a sample job</h3></div><p>Walk through a kitchen tap repair with a worker and customer.</p><button id="sample" class="lite"><i data-i="play"></i>Load sample estimate</button></section></aside>
+  </div>
+</main>
+<dialog id="dialog"><form id="modalform"><div class="panelhead"><h2 id="modalTitle"></h2><button class="iconbutton" type="button" id="close" aria-label="Close"><i data-i="close"></i></button></div><div id="modalbody"></div><p class="err" id="modalerror" role="alert"></p><button type="submit" id="submit" class="solid">Save</button></form></dialog>
+</body></html>

@@ -1,0 +1,267 @@
+--- a/dist/app.js
++++ b/dist/app.js
+@@ -1,7 +1,7 @@
+-import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,receipt,MAX} from './order.js';
+-import {parseEstimate,parseAmount,parseDecision,parseWorkAction,changeReason,amountChoices,spoken} from './language.js';
+-import {translateCaption} from './captions.js';
+-import {speak,listen,stopVoice,speechInputAvailable} from './voice.js';
++import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,receipt,amountOK} from './order.js';
++import {parseEstimate,parseAmount,parseDecision,parseWorkAction,changeReason,amountChoices,spoken,fieldAmounts} from './language.js';
++import {translateCaption as lookupCaption} from './captions.js';
++import {speak as readAloud,listen as recognize,stopVoice,speechInputAvailable} from './voice.js';
+ import {paintIcons,icon} from './icons.js';
+ 
+ const $=id=>document.getElementById(id);
+@@ -9,7 +9,7 @@
+ const orderKey='kaamparchi.order.v2', prefKey='kaamparchi.languages.v2';
+ function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
+ let order=read(orderKey)||newOrder();
+-let prefs={worker:'hi',customer:'mr',online:false,...read(prefKey)};
++let prefs={worker:'hi',customer:'mr',...read(prefKey),online:false};
+ const languages={hi:'हिन्दी',mr:'मराठी',en:'English'};
+ const english={hi:'Hindi',mr:'Marathi',en:'English'};
+ const fields=['job','visit','labour','parts'];
+@@ -21,6 +21,51 @@
+ const draftPartial=()=>fields.some(k=>order.draft[k]!==null&&order.draft[k]!=='');
+ const actor=()=>['handover','changeReview'].includes(order.stage)?'customer':'worker';
+ const roleLang=()=>prefs[actor()];
++// Consent is scoped to this job, participant, language and destination.
++// It expires on reload; denying a service leaves tap and typed entry available.
++const permissions = new Map();
++const notices = {
++  audio: {
++    hi:'आवाज़ पहचानने के लिए आपका ब्राउज़र रिकॉर्ड की गई आवाज़ अपनी स्पीच सेवा को भेज सकता है।',
++    mr:'शब्द ओळखण्यासाठी तुमचा ब्राउझर ध्वनी त्याच्या स्पीच सेवेकडे पाठवू शकतो.',
++    en:'Your browser may send recorded audio to its speech recognition service.'
++  },
++  voice: {
++    hi:'पढ़कर सुनाने के लिए आपका ब्राउज़र यह टेक्स्ट अपनी आवाज़ सेवा को भेज सकता है।',
++    mr:'वाचून दाखवण्यासाठी तुमचा ब्राउझर हा मजकूर त्याच्या आवाज सेवेकडे पाठवू शकतो.',
++    en:'Your browser may send the readback text to its voice service.'
++  },
++  captions: {
++    hi:'ऑनलाइन अनुवाद के लिए MyMemory को आपके बोले या लिखे शब्द भेजे जाते हैं, अधूरे वाक्य भी।',
++    mr:'ऑनलाइन भाषांतरासाठी तुमचे बोललेले किंवा लिहिलेले शब्द MyMemory कडे जातील, अपूर्ण वाक्येसुद्धा.',
++    en:'Online translation sends your spoken or typed text, including live fragments, to MyMemory.'
++  }
++};
++function permission(who, service) {
++  const lang=prefs[who];
++  const key=[order.id,who,lang,service].join('|');
++  if(!permissions.has(key)){
++    const roleName={hi:{worker:'कामगार',customer:'ग्राहक'},mr:{worker:'कामगार',customer:'ग्राहक'},en:{worker:'Worker',customer:'Customer'}};
++    const question={hi:'इस काम के लिए अनुमति दें?',mr:'या कामासाठी परवानगी द्यायची का?',en:'Allow for this job?'};
++    const accepted=window.confirm(roleName[lang][who]+' · '+notices[service][lang]+' '+question[lang]);
++    permissions.set(key,accepted);
++  }
++  return permissions.get(key);
++}
++function listenAs(who, handlers) {
++  if(!permission(who,'audio')){handlers.failure('not-allowed');return;}
++  recognize(prefs[who],handlers);
++}
++function speakAs(who,text,lang,after,onFailure) {
++  readAloud(text,lang,after,onFailure,()=>permission(who,'voice'));
++}
++async function translateCaption(text,from,to,options,who) {
++  const local=await lookupCaption(text,from,to,{...options,online:false});
++  if(local || options.signal?.aborted || !options.online || !prefs.online)return local;
++  if(!permission(who,'captions'))return null;
++  return lookupCaption(text,from,to,options);
++}
++
+ const display=(n)=>n==null?'—':money(n);
+ const dateStr=t=>new Date(t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+ const titles={
+@@ -123,7 +168,7 @@
+   lastCaption={text,role:who==='worker'?'Worker':'Customer',from,to,partial,translation:'Translating…'};
+   showCaption();
+   const run=async()=>{
+-    let res;try{res=await translateCaption(text,from,to,{online:prefs.online,signal:captionController.signal});}catch{}
++    let res;try{res=await translateCaption(text,from,to,{online:prefs.online,signal:captionController.signal},who);}catch{}
+     if(current!==captionVersion||!lastCaption)return null;
+     lastCaption.translation=res?.text||(prefs.online?'Translation unavailable. Replay or rephrase.':'Open translation in Caption settings for other phrases.');
+     showCaption();return res?.text;
+@@ -139,7 +184,7 @@
+   message('No clear answer. The current agreement is still in place.');if(handsFree)runVoice();
+ }
+ function startListening(who=actor(),onFinal=handleUtterance){
+-  mode='listening';paintMic();listen(prefs[who],{
++  mode='listening';paintMic();listenAs(who,{
+     ready:()=>{mode='listening';paintMic();},
+     partial:text=>updateCaption(text,who,true),
+     final:(text,alts)=>{mode='idle';paintMic();updateCaption(text,who);try{onFinal(text,alts);}catch(e){stop();message(e.message);}},
+@@ -151,7 +196,7 @@
+   if(!text||from===to)return text;
+   const key=JSON.stringify([text,from,to,prefs.online]);
+   if(labelCache.has(key))return labelCache.get(key);
+-  const work=translateCaption(text,from,to,{online:prefs.online}).then(r=>r?.text||'').catch(()=>'');
++  const work=translateCaption(text,from,to,{online:prefs.online},'worker').then(r=>r?.text||'').catch(()=>'');
+   labelCache.set(key,work);
+   const result=await work;if(!result)labelCache.delete(key);
+   return result;
+@@ -166,24 +211,31 @@
+   ]);
+   if(current!==turn)return;
+   const prefix=(order.stage==='handover'||order.stage==='changeReview')&&handsFree?spoken(prefs.worker,'handoff'):'';
++  function onReadbackFailure(){
++    if(current!==turn)return;
++    stop();
++    const warning={hi:'आवाज़ नहीं आई। रकम देखकर सुनें बटन फिर दबाएँ या स्क्रीन पर चुनें।',
++      mr:'आवाज ऐकू आला नाही. रक्कम पाहा. पुन्हा ऐका किंवा स्क्रीनवर पर्याय निवडा.',
++      en:'Readback failed. Check the amount on screen. Replay or choose a button.'};
++    message(warning[lang]);
++  }
+   const sayPrompt=()=>{
+     if(current!==turn)return;
+-    speak(promptText(lang,job,reason),lang,()=>{
++    speakAs(overrideLang ? 'customer' : who,promptText(lang,job,reason),lang,()=>{
+       if(current!==turn)return;
+       mode='idle';paintMic();
+       if(!playOnly&&handsFree&&order.stage!=='receipt')startListening(who);
+       else handsFree=false;
+-    },()=>{if(current!==turn)return;mode='idle';paintMic();message('Read-aloud unavailable for this voice. Use the on-screen prompt.');
+-      if(!playOnly&&handsFree&&order.stage!=='receipt')startListening(who);});
++    },onReadbackFailure);
+   };
+-  if(prefix)speak(prefix,prefs.worker,sayPrompt,sayPrompt);else sayPrompt();
++  if(prefix)speakAs('worker',prefix,prefs.worker,sayPrompt,onReadbackFailure);else sayPrompt();
+ }
+ function continueVoice(){if(handsFree)runVoice();}
+ function next(action,data){move(action,data);continueVoice();}
+ function rejectInput(){micFailure('unclear');}
+ function amountMethod(text){return /नकद|नगद|रोख|कॅश|कैश|cash/i.test(text)?'Cash':/यूपीआई|युपीआय|upi/i.test(text)?'UPI':'Payment';}
+ function disambiguate(values,apply){
+-  const choices=[...new Set(values.filter(n=>Number.isSafeInteger(n)&&n>=0&&n<=MAX))];
++  const choices=[...new Set(values.filter(n=>amountOK(n)))];
+   if(choices.length<2)return false;
+   ambiguous={choices,apply};render();continueVoice();return true;
+ }
+@@ -209,11 +261,11 @@
+     if(s==='review'&&decision==='edit'){next('edit');return;}
+     if(askField==='job'&&!parsed.job&&!Object.keys(parsed).length&&text.trim().length>2)parsed.job=text.trim();
+     if(askField&&askField!=='job'&&parsed[askField]==null){
+-      const n=parseAmount(text);if(n!==null)parsed[askField]=n;
++      const candidates=fieldAmounts(text,askField,askField);
++      if(candidates.length===1)parsed[askField]=candidates[0];
+     }
+     const uncertain=fields.filter(k=>k!=='job').map(k=>{
+-      const values=alts.map(t=>parseEstimate(t)[k]).filter(Number.isInteger);
+-      if(askField===k||(!values.length&&Object.keys(parsed).filter(f=>f!=='job').length<=1&&text.match(k==='visit'?/विजि|विज़ि|visit/i:k==='labour'?/मज|labour/i:/पार्ट|parts/i)))values.push(...amountChoices(alts));
++      const values=[text,...alts].flatMap(t=>fieldAmounts(t,k,askField)).filter(amountOK);
+       return {k,values:[...new Set(values)]};
+     }).filter(x=>x.values.length>1);
+     function commit(){
+@@ -282,8 +334,9 @@
+ }
+ function options(current){return Object.entries(languages).map(([code,name])=>'<option value="'+code+'" '+(current===code?'selected':'')+'>'+name+'</option>').join('');}
+ function preferences(){
+-  modal('Conversation languages','<div class="fieldgrid"><label>Worker hears<select id="wl">'+options(prefs.worker)+'</select></label><label>Customer hears<select id="cl">'+options(prefs.customer)+'</select></label></div><label class="check"><input type="checkbox" id="online" '+(prefs.online?'checked':'')+'>Translate open-ended speech online</label><p class="subtle">When enabled, spoken text is sent to MyMemory for translation. Built-in Hindi–Marathi repair phrases and price readbacks work without this service. Browser voice input may use your device’s speech service.</p>','Save languages',()=>{
+-    prefs={worker:$('wl').value,customer:$('cl').value,online:$('online').checked};persist(prefKey,prefs);
++  modal('Conversation languages','<div class="fieldgrid"><label>Worker hears<select id="wl">'+options(prefs.worker)+'</select></label><label>Customer hears<select id="cl">'+options(prefs.customer)+'</select></label></div><label class="check"><input type="checkbox" id="online" '+(prefs.online?'checked':'')+'>Translate open-ended speech online</label><p class="subtle">When enabled, spoken text is sent to MyMemory for translation. Built-in repair phrases and prices stay on this phone. Save these settings to reset permissions for both people. Browser voice input may use your device’s speech service.</p>','Save languages',()=>{
++    permissions.clear();labelCache.clear();
++    prefs={worker:$('wl').value,customer:$('cl').value,online:$('online').checked};persist(prefKey,{worker:prefs.worker,customer:prefs.customer});
+     ++captionVersion;clearTimeout(captionTimer);captionController?.abort();lastCaption=null;closeDialog();render();
+   });
+ }
+@@ -298,7 +351,7 @@
+   onlineLabel.innerHTML='<input type="checkbox" id="talkonline"> Use online translation for open-ended speech <small>(sends text to MyMemory)</small>';
+   $('talkresult').after(onlineLabel);$('talkonline').checked=prefs.online;
+   $('talkonline').onchange=()=>{
+-    prefs.online=$('talkonline').checked;persist(prefKey,prefs);
++    permissions.delete([order.id,selector.value,prefs[selector.value],'captions'].join('|'));prefs.online=$('talkonline').checked;persist(prefKey,{worker:prefs.worker,customer:prefs.customer});
+     translate($('utterance').value,true);
+   };
+   function translate(text,partial){
+@@ -307,22 +360,22 @@
+     $('utterance').value=text;$('talkresult').textContent=text?'Translating…':'Your translated caption appears here.';
+     if(!text.trim())return;
+     const go=async()=>{
+-      let res;try{res=await translateCaption(text,from,target,{online:prefs.online,signal:aborter.signal});}catch{}
++      let res;try{res=await translateCaption(text,from,target,{online:prefs.online,signal:aborter.signal},who);}catch{}
+       if(local!==seq||current()!==selector||!$('dialog').open)return;
+       translated=res?.text||'';
+       lastCaption={text,role:who==='worker'?'Worker':'Customer',from,to:target,partial,translation:translated||(prefs.online?'Translation unavailable. Try a shorter phrase.':'Phrase unavailable. Enable online captions in Caption settings.')};
+       $('talkresult').textContent=english[target]+' · '+lastCaption.translation;$('hearcaption').disabled=!translated;showCaption();
+-      if(!partial&&translated)speak(translated,target,null,()=>{$('modalerror').textContent='Translation is shown. A matching read-aloud voice is unavailable.';});
++      if(!partial&&translated)speakAs(who==='worker'?'customer':'worker',translated,target,null,()=>{$('modalerror').textContent='Translation is shown. A matching read-aloud voice is unavailable.';});
+     };
+     if(partial)delay=setTimeout(go,430);else go();
+   }
+   $('talkrole').onchange=()=>{stopVoice();translate('',false);$('talkmic').textContent='Speak';};
+   $('talkstop').onclick=()=>{stopVoice();$('talkmic').textContent='Speak';};
+   $('utterance').oninput=e=>translate(e.target.value,true);
+-  $('hearcaption').onclick=()=>translated&&speak(translated,target);
++  $('hearcaption').onclick=()=>translated&&speakAs(selector.value==='worker'?'customer':'worker',translated,target);
+   $('talkmic').onclick=()=>{
+     $('modalerror').textContent='';$('talkmic').textContent='Listening…';
+-    listen(prefs[selector.value],{partial:t=>translate(t,true),final:t=>{translate(t,false);$('talkmic').textContent='Speak';},
++    listenAs(selector.value,{partial:t=>translate(t,true),final:t=>{translate(t,false);$('talkmic').textContent='Speak';},
+       failure:r=>{$('talkmic').textContent='Speak';$('modalerror').textContent='Speech input: '+r+'. You can type the original words.';}});
+   };
+   $('dialog').addEventListener('close',()=>{seq++;clearTimeout(delay);aborter?.abort();},{once:true});
+@@ -357,7 +410,7 @@
+     case 'edit':move('edit');manualEdit();return;
+     case 'share':share();return;
+     case 'new':modal('Start a new work order?','<p>Share or download this receipt first. Starting another job replaces the current work slip on this device.</p>','Start new order',()=>{
+-      order=newOrder();persist(orderKey,order);lastCaption=null;askField=null;ambiguous=null;closeDialog();message('');render();window.scrollTo(0,0);
++      permissions.clear();labelCache.clear();prefs.online=false;order=newOrder();persist(orderKey,order);lastCaption=null;askField=null;ambiguous=null;closeDialog();message('');render();window.scrollTo(0,0);
+     });return;
+     case 'customerReplay':runVoice(true,prefs.customer);return;
+     case 'approveChange':move('decision',{approve:true});break;
+--- a/dist/language.js
++++ b/dist/language.js
+@@ -156,6 +156,16 @@
+     }
+   }
+   return result;
++}
++export function fieldAmounts(text,field,requestedField){
++  const source=String(text??'');
++  const markers=fieldMarkers(source);
++  if(!markers.length)return field===requestedField?amountChoices(source):[];
++  const values=[];
++  for(const [i,marker] of markers.entries()){
++    if(marker.key===field)values.push(...amountChoices(source.slice(marker.end,markers[i+1]?.start??source.length)));
++  }
++  return [...new Set(values)];
+ }
+ function trimDescription(value) {
+   return value.trim().replace(/^(?:(?:job|work|काम)\s*[:=]\s*)/iu,'')
+--- a/dist/voice.js
++++ b/dist/voice.js
+@@ -7,12 +7,15 @@
+   if(recognizer){const old=recognizer;recognizer=null;try{old.abort();}catch{}}
+   if(heldUtterance){heldUtterance=null;window.speechSynthesis?.cancel();}
+ }
+-export function speak(text,lang,after,onFailure){
++export function speak(text,lang,after,onFailure,allowRemote=()=>false){
+   stopVoice();const current=token;
+   const finish=ok=>{if(current!==token)return;token++;clearTimeout(timeout);heldUtterance=null;if(!ok)window.speechSynthesis?.cancel();(ok?after:onFailure)?.();};
+   if(!text||!window.speechSynthesis||!window.SpeechSynthesisUtterance){finish(false);return;}
+   const u=new SpeechSynthesisUtterance(text);heldUtterance=u;u.lang=locale[lang]||lang;u.rate=.94;
+-  const voices=speechSynthesis.getVoices();const match=voices.find(v=>v.lang.toLowerCase().startsWith(lang.toLowerCase()));
++  const matching=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===lang.toLowerCase().split(/[-_]/)[0]);
++  const match=matching.find(v=>v.localService===true)||matching[0];
++  // An unlisted default voice may also be remote. Ask before handing it any text.
++  if(!match?.localService && !allowRemote()){finish(false);return;}
+   if(match)u.voice=match;
+   u.onend=()=>finish(true);u.onerror=()=>finish(false);
+   timeout=setTimeout(()=>finish(false),Math.max(15000,Math.min(90000,text.length*180)));
+--- /dev/null
++++ b/tests/review.test.mjs
+@@ -0,0 +1,14 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {fieldAmounts} from '../dist/language.js';
++test('a labelled reply does not fill a different missing field',()=>{
++  assert.deepEqual(fieldAmounts('parts 300','labour','labour'),[]);
++  assert.deepEqual(fieldAmounts('parts 300','parts','labour'),[300]);
++  assert.deepEqual(fieldAmounts('चार सौ','labour','labour'),[400]);
++});
++test('options belong to the field whose label precedes them',()=>{
++  const text='tap repair visit 150 or 1500 labour 400 parts 300';
++  assert.deepEqual(fieldAmounts(text,'visit',null),[150,1500]);
++  assert.deepEqual(fieldAmounts(text,'labour',null),[400]);
++  assert.deepEqual(fieldAmounts(text,'parts',null),[300]);
++});
