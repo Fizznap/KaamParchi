@@ -12,8 +12,13 @@ export function speak(text,lang,after,onFailure,allowRemote=()=>false){
   const finish=ok=>{if(current!==token)return;token++;clearTimeout(timeout);heldUtterance=null;if(!ok)window.speechSynthesis?.cancel();(ok?after:onFailure)?.();};
   if(!text||!window.speechSynthesis||!window.SpeechSynthesisUtterance){finish(false);return;}
   const u=new SpeechSynthesisUtterance(text);heldUtterance=u;u.lang=locale[lang]||lang;u.rate=.94;
-  const matching=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===lang);
-  const match=matching.find(v=>v.localService===true)||matching[0];
+  const voices=speechSynthesis.getVoices();
+  const matching=voices.filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===lang);
+  if(lang==='mr' && voices.length && !matching.length){finish(false);return;}
+  const local=matching.filter(v=>v.localService===true);
+  const preferred=local.length?local:matching;
+  const match=preferred.find(v=>v.lang.toLowerCase().replace('_','-')===u.lang.toLowerCase())||preferred[0];
+  if(lang==='mr')u.rate=1;
   if(match?.localService!==true && !allowRemote()){finish(false);return;}
   if(match)u.voice=match;
   u.onend=()=>finish(true);u.onerror=()=>finish(false);

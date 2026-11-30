@@ -231,6 +231,8 @@ export function numberWords(lang,n) {
   if (!Number.isSafeInteger(n) || n < 0) return '';
   if (locale !== 'mr' && locale !== 'hi') return String(n);
   const table = locale === 'mr' ? MR : HI;
+  if (locale === 'mr' && n === 150) return 'दीडशे';
+  if (locale === 'mr' && n === 1500) return 'दीड हजार';
   if (n < 100) return table[n];
   const magnitude = n >= 100000 ? 100000 : n >= 1000 ? 1000 : 100;
   const leading = Math.floor(n / magnitude);
@@ -265,16 +267,16 @@ export function spoken(lang,key,d={}) {
   const parts = say(d.parts), visit = say(d.visit), labour = say(d.labour);
   const max = say(cap), base = say(fixed), actual = say(d.actual), total = say(final);
   const received = say(d.paid), due = say(final - d.paid);
-  const reason = d.reason ? d.reason + '. ' : '';
-  const title = d.job ? d.job + '. ' : '';
+  const sentence = value => value ? value.trim().replace(/[।.!?]+$/u,'') + '. ' : '';
+  const reason = sentence(d.reason), title = sentence(d.job);
   const estimate = title + pick(
     `विज़िट ${visit}, मज़दूरी ${labour}, और पार्ट्स ${parts} रुपये तक। विज़िट और मज़दूरी मिलाकर ${base} रुपये। पार्ट्स का जितना खर्च होगा, उतना जुड़ेगा। कुल ज़्यादा से ज़्यादा ${max} रुपये।`,
-    `भेटीचे ${visit} रुपये, मजुरी ${labour} रुपये, आणि पार्ट्ससाठी ${parts} रुपयांपर्यंत. भेट आणि मजुरी मिळून ${base} रुपये. पार्ट्सचा प्रत्यक्ष खर्च त्यात जोडला जाईल. एकूण खर्च जास्तीत जास्त ${max} रुपये होईल.`,
+    `घरी येण्याचे ${visit} रुपये आणि मजुरीचे ${labour} रुपये. दोन्ही मिळून ${base} रुपये. सुट्या भागांसाठी जास्तीत जास्त ${parts} रुपये लागतील. भागांवर जितका खर्च होईल, तेवढाच बिलात धरू. एकूण खर्च जास्तीत जास्त ${max} रुपये होईल.`,
     `Visit ${visit} rupees and labour ${labour} rupees come to ${base}. Add the actual parts cost, up to ${parts} rupees. The most this job can cost is ${max} rupees.`
   );
   const bill = pick(
     `विज़िट ${visit}, मज़दूरी ${labour}, और पार्ट्स का असली खर्च ${actual} रुपये। कुल बिल ${total} रुपये।`,
-    `भेटीचे ${visit}, मजुरी ${labour}, आणि पार्ट्सचा प्रत्यक्ष खर्च ${actual} रुपये. एकूण बिल ${total} रुपये.`,
+    `घरी येण्याचे ${visit} रुपये, मजुरीचे ${labour} रुपये आणि सुट्या भागांचे ${actual} रुपये. एकूण बिल ${total} रुपये.`,
     `Visit ${visit}, labour ${labour}, and actual parts ${actual} rupees. The final bill is ${total} rupees.`
   );
   const payment = pick(
@@ -290,12 +292,12 @@ export function spoken(lang,key,d={}) {
     case 'customer': return estimate + pick(' क्या आपको मंज़ूर है?', ' तुम्हाला मान्य आहे का?', ' Do you approve this estimate?');
     case 'change': return reason + pick(
       `पार्ट्स की सीमा ${say(old)} से बढ़ाकर ${say(next)} करें? यह ${say(next-old)} रुपये ज़्यादा है। नई कुल सीमा ${say(fixed+next)} रुपये होगी। क्या आपको मंज़ूर है?`,
-      `पार्ट्सची मर्यादा ${say(old)} वरून ${say(next)} रुपये करू का? वाढ ${say(next-old)} रुपये आहे. नवीन एकूण मर्यादा ${say(fixed+next)} रुपये होईल. तुम्हाला मान्य आहे का?`,
+      `सुट्या भागांसाठी आधी ${say(old)} रुपये ठरले होते. आता ${say(next)} रुपयांपर्यंत खर्च येऊ शकतो. म्हणजे ${say(next-old)} रुपये जास्त. हा बदल मान्य केल्यास एकूण खर्च जास्तीत जास्त ${say(fixed+next)} रुपये होईल. तुम्हाला मान्य आहे का?`,
       `Raise the parts limit from ${say(old)} to ${say(next)} rupees? That is ${say(next-old)} rupees more. The new maximum would be ${say(fixed+next)} rupees. Do you approve?`
     );
     case 'active': return pick(
       'काम जारी है। बदलाव चाहिए तो वजह और पार्ट्स की नई सीमा बताइए। काम पूरा हो गया तो कहिए काम पूरा और पार्ट्स का असली खर्च बताइए।',
-      'काम सुरू आहे. बदल हवा असल्यास कारण आणि पार्ट्सची नवी मर्यादा सांगा. काम पूर्ण झाले असल्यास काम पूर्ण आणि पार्ट्सचा प्रत्यक्ष खर्च सांगा.',
+      'काम सुरू आहे. बदल हवा असल्यास कारण आणि पार्ट्सची नवी मर्यादा सांगा. काम झालं की “काम पूर्ण” असं म्हणा आणि सुट्या भागांसाठी किती रुपये लागले ते सांगा.',
       'Work is in progress. To propose a change, say the reason and new parts limit. To finish, say job complete and the actual parts cost.'
     );
     case 'finish': return fieldPrompts.actual[i];

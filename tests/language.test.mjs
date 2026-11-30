@@ -66,6 +66,6 @@ test('speaks the requested cap, delta, balance, and competing amounts in the sel
   assert.match(spoken('hi','change',d),/नौ सौ सत्तर/);
   assert.equal(spoken('hi','paid',d),'आठ सौ रुपये मिले। एक सौ तीस रुपये बाकी हैं।');
   assert.equal(spoken('hi','missing',{field:'labour'}),'मज़दूरी फिर से बताइए।');
-  assert.match(spoken('mr','choose',{choices:[150,1500]}),/एकशे पन्नास की एक हजार पाचशे/);
+  assert.match(spoken('mr','choose',{choices:[150,1500]}),/दीडशे की दीड हजार/);
   assert.equal(numberWords('en',0),'0');
 });
