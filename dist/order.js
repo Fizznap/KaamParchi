@@ -38,6 +38,8 @@ export function transition(previous, action, data={}) {
       o.workerAt=stamp();o.stage='handover';log(o,'Worker confirmed estimate');break;
     case 'edit':
       need('review','handover');o.workerAt=null;o.stage='draft';log(o,'Estimate reopened for editing');break;
+    case 'declineEstimate':
+      need('handover');o.workerAt=null;o.stage='draft';log(o,'Customer declined the estimate');break;
     case 'agree':
       need('handover');if(!o.workerAt)throw Error('Worker confirmation needed.');
       o.original={...o.draft,at:stamp(),workerAt:o.workerAt};o.cap=o.original.parts;o.stage='active';

@@ -84,11 +84,16 @@ function render(){
   if(ambiguous){panel=op('Which amount did you mean?','<p>'+esc(spoken(roleLang(),'choose',{choices:ambiguous.choices,field:ambiguous.field}))+'</p>',ambiguous.choices.map((n,i)=>btn('choice'+i,money(n),'plain option')).join(''));}
   else if(s==='draft'&&draftPartial())panel=op('Complete the estimate','<p class="opcopy">'+esc(spoken(roleLang(),'missing',{field:askField||fields.find(k=>d[k]===null||d[k]==='')||'job'}))+'</p>',btn('editForm','Enter details'));
   else if(s==='review')panel=op('Worker review',line('Visit + labour',money(fixed(order)))+line('Maximum total',money(ceiling(order))),btn('workerConfirm','Confirm estimate','solid')+btn('editForm','Correct a field'));
-  else if(s==='handover')panel=op('Customer agreement','<p class="opcopy">'+esc(spoken(roleLang(),'customer',{...d,job:''}))+'</p>',btn('agree','Approve estimate','solid')+btn('edit','Request change'));
+  else if(s==='handover'){
+    const copy=customerChoices(ceiling(order));
+    panel=op(copy.title,'<p class="opcopy">'+esc(spoken(roleLang(),'customer',{...d,job:''}))+'</p>',
+      btn('agree',copy.approve,'decision')+btn('declineEstimate',copy.decline,'decision')+btn('edit',copy.edit));
+  }
   else if(s==='active')panel=op('Job actions',line('Approved maximum',money(ceiling(order))),btn('proposeForm','Propose a change')+btn('finishForm','Finish job','solid'));
   else if(s==='changeReview'){
     const c=order.changes.at(-1);
-    panel=op('Customer decision','<p class="opcopy">'+esc(c.reason)+'</p><div class="proposal">'+line('Currently approved',money(ceiling(order)))+line('Parts limit',money(c.from)+' → '+money(c.to))+line('Increase','+'+money(c.to-c.from))+line('Proposed maximum',money(fixed(order)+c.to))+'</div>',btn('approveChange','Approve increase','solid')+btn('decline','Decline')+btn('discuss','Ask a question'));
+    const copy=customerChoices(fixed(order)+c.to,ceiling(order));
+    panel=op(copy.title,'<p class="opcopy">'+esc(c.reason)+'</p><div class="proposal">'+line('Currently approved',money(ceiling(order)))+line('Parts limit',money(c.from)+' → '+money(c.to))+line('Increase','+'+money(c.to-c.from))+line('Proposed maximum',money(fixed(order)+c.to))+'</div>',btn('approveChange',copy.approve,'decision')+btn('decline',copy.decline,'decision')+btn('discuss',copy.question));
   } else if(s==='bill')panel=op('Final charges',line('Visit charge',money(d.visit))+line('Labour',money(d.labour))+line('Actual parts',money(order.actual))+line('Final bill',money(total(order)),'sumrow'),btn('paymentForm','Enter payment','solid'));
   else if(s==='paymentReview')panel=op('Payment review',line(order.method+' received',money(order.offered))+line('Balance after payment',money(total(order)-order.offered)),btn('pay','Confirm payment','solid')+btn('paymentForm','Correct amount'));
   else if(s==='receipt')panel=op('Dated receipt','<p class="subtle">'+esc(dateStr(order.closed))+'</p><pre class="receipttext">'+esc(receipt(order))+'</pre>',btn('share','Share receipt','solid')+btn('customerReplay','Replay for customer')+btn('new','New work order'));
@@ -150,12 +155,35 @@ function updateCaption(text,who,partial=false){
   if(partial){captionTimer=setTimeout(run,450);return;}
   return run();
 }
+function customerChoices(proposed,existing=null){
+  const cap=money(proposed),keep=existing===null?'':money(existing);
+  return {
+    hi:{title:'ग्राहक का निर्णय',approve:cap+' तक मंज़ूर',decline:keep?'अस्वीकार · '+keep+' तक ही':'अनुमान अस्वीकार',edit:'बदलाव माँगें',question:'सवाल पूछें'},
+    mr:{title:'ग्राहकाचा निर्णय',approve:cap+' पर्यंत मान्य',decline:keep?'नकार · '+keep+' कायम':'अंदाज नाकारा',edit:'बदल मागा',question:'प्रश्न विचारा'},
+    en:{title:'Customer decision',approve:'Approve up to '+cap,decline:keep?'Decline · keep '+keep:'Decline estimate',edit:'Request change',question:'Ask a question'}
+  }[prefs.customer];
+}
+function failureText(why,lang){
+  const kind=['not-allowed','service-not-allowed'].includes(why)?'denied':
+    why==='network'?'network':['no-speech','unclear'].includes(why)?'silence':'unavailable';
+  const messages={
+    denied:['माइक की अनुमति नहीं मिली। स्क्रीन पर चुनें या रकम भरें।','माइकची परवानगी मिळाली नाही. स्क्रीनवर निवडा किंवा रक्कम भरा.','Microphone access was declined. Use the on-screen choices or type the amount.'],
+    network:['नेटवर्क नहीं मिला। रकम भरें या कनेक्शन मिलने पर फिर बोलें।','नेटवर्क मिळाले नाही. रक्कम भरा किंवा नेटवर्क आल्यावर पुन्हा बोला.','Connection lost. Enter the amount or retry when connected.'],
+    silence:['साफ़ सुनाई नहीं दिया। फिर बोलें या स्क्रीन पर चुनें।','स्पष्ट ऐकू आले नाही. पुन्हा बोला किंवा स्क्रीनवर निवडा.','No clear answer. Speak again or choose on screen.'],
+    unavailable:['माइक उपलब्ध नहीं है। स्क्रीन पर चुनें या लिखें।','माइक उपलब्ध नाही. स्क्रीनवर निवडा किंवा लिहा.','Microphone unavailable. Choose on screen or type.']
+  };
+  return messages[kind][lang==='hi'?0:lang==='mr'?1:2];
+}
 function micFailure(why){
-  const blocked=['unavailable','not-allowed','audio-capture','service-not-allowed','network'].includes(why);
   mode='idle';paintMic();tries++;
-  if(blocked){stop();message('Microphone '+why+'. Use the entry controls or check Chrome microphone access.');return;}
-  if(tries>=2){stop();message('Two unclear attempts. Enter or select the value below.');if(['draft','review','bill','active'].includes(order.stage))manualEntry();return;}
-  message('No clear answer. The current agreement is still in place.');if(handsFree)runVoice();
+  const retryable=['no-speech','unclear'].includes(why);
+  const explanation=failureText(why,roleLang());
+  if(!retryable||tries>=2){
+    stop();message(explanation);
+    if(retryable&&['draft','review','bill','active'].includes(order.stage))manualEntry();
+    return;
+  }
+  message(explanation);if(handsFree)runVoice();
 }
 function startListening(who=actor(),onFinal=handleUtterance){
   mode='listening';paintMic();listenAs(who,{
@@ -230,7 +258,7 @@ function handleUtterance(text,alts){
     else next('pay');return;
   }
   if(s==='changeReview'&&decision==='decline'){next('decision',{approve:false});return;}
-  if(s==='handover'&&['decline','edit'].includes(decision)){next('edit');return;}
+  if(s==='handover'&&['decline','edit'].includes(decision)){next(decision==='decline'?'declineEstimate':'edit');return;}
   if(s==='paymentReview'&&['decline','edit'].includes(decision)){next('editPayment');return;}
   if(s==='draft'||s==='review'){
     const parsed=parseEstimate(text);
@@ -352,7 +380,7 @@ function talk(){
   $('talkmic').onclick=()=>{
     $('modalerror').textContent='';$('talkmic').textContent='Listening…';
     listenAs(selector.value,{partial:t=>translate(t,true),final:t=>{translate(t,false);$('talkmic').textContent='Speak';},
-      failure:r=>{$('talkmic').textContent='Speak';$('modalerror').textContent='Speech input: '+r+'. You can type the original words.';}});
+      failure:r=>{$('talkmic').textContent='Speak';$('modalerror').textContent=failureText(r,prefs[selector.value]);}});
   };
   $('dialog').addEventListener('close',()=>{seq++;clearTimeout(delay);aborter?.abort();},{once:true});
 }
@@ -397,7 +425,7 @@ function execute(key){
 }
 $('operation').onclick=e=>{const b=e.target.closest('[data-do]');if(b)try{execute(b.dataset.do);}catch(error){message(error.message);}};
 $('mic').onclick=()=>{if(mode!=='idle'){stop();return;}if(order.stage==='receipt'){runVoice(true);return;}
-  if(!speechInputAvailable){message('Voice input is unavailable in this browser. Use the entry controls or try Chrome on Android.');return;}
+  if(!speechInputAvailable){message(failureText('unavailable',roleLang()));return;}
   tries=0;handsFree=true;message('');runVoice();
 };
 $('manual').onclick=manualEntry;
