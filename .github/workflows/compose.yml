@@ -1,0 +1,22 @@
+name: Keyless Docker Compose startup
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  judge-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start clean checkout and verify work-order screen
+        run: |
+          test ! -e .env
+          unset OPENAI_API_KEY
+          docker compose up --detach
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 http://localhost:8080/ -o /tmp/work-order.html
+          grep -F 'KaamParchi' /tmp/work-order.html
+          grep -F 'id="mic"' /tmp/work-order.html
+          curl -fsS http://localhost:8080/api/status | jq -e '.enabled == false'
+      - name: Stop the app
+        if: always()
+        run: docker compose down
