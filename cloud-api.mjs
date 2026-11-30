@@ -55,7 +55,8 @@ export function cloudProxy({apiKey,upstream=fetch,timeoutMs=20000,now=Date.now}=
   const calls=new Map();
   return async function handle(req,res,url){
     const transcribe=url.pathname==='/api/transcribe';
-    if(!transcribe && url.pathname!=='/api/extract')return false;
+    const speech=url.pathname==='/api/speech';
+    if(!transcribe && !speech && url.pathname!=='/api/extract')return false;
     let reserved=false,timer;
     const controller=new AbortController();
     const cancel=()=>{if(!res.writableEnded)controller.abort();};
@@ -65,7 +66,7 @@ export function cloudProxy({apiKey,upstream=fetch,timeoutMs=20000,now=Date.now}=
       if(!apiKey)throw fault(503,'cloud_unavailable');
       if(req.headers['sec-fetch-site']==='cross-site' || (req.headers.origin && new URL(req.headers.origin).host!==req.headers.host))throw fault(403,'origin');
       const lang=url.searchParams.get('lang');
-      if(!['hi','mr'].includes(lang))throw fault(400,'language');
+      if(speech?lang!=='mr':!['hi','mr'].includes(lang))throw fault(400,'language');
       const mime=(req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
       if(transcribe?!audioTypes.has(mime):mime!=='application/json')throw fault(415,'media_type');
       const time=now(), address=req.socket.remoteAddress;
@@ -82,13 +83,22 @@ export function cloudProxy({apiKey,upstream=fetch,timeoutMs=20000,now=Date.now}=
         for(const [k,v] of Object.entries({model:'gpt-4o-transcribe',language:lang,prompt:vocab,response_format:'json'}))payload.append(k,v);
       }else{
         try{text=JSON.parse(bytes.toString('utf8')).text;}catch{throw fault(400,'invalid_json');}
-        if(typeof text!=='string' || !text.trim())throw fault(400,'empty_input');
-        headers['Content-Type']='application/json';payload=JSON.stringify(extraction(text));
+        if(typeof text!=='string' || !text.trim() || text.length>4000)throw fault(400,'empty_input');
+        headers['Content-Type']='application/json';
+        payload=JSON.stringify(speech?{model:'gpt-4o-mini-tts',voice:'coral',input:text,
+          instructions:'Speak the supplied text in natural conversational Marathi as spoken in Maharashtra. Read it faithfully. Preserve every rupee amount and do not add words.',
+          response_format:'mp3'}:extraction(text));
       }
       timer=setTimeout(()=>controller.abort(fault(504,'timeout')),timeoutMs);
-      const route=transcribe?'audio/transcriptions':'responses';
+      const route=transcribe?'audio/transcriptions':speech?'audio/speech':'responses';
       const response=await upstream('https://api.openai.com/v1/'+route,{method:'POST',headers,body:payload,signal:controller.signal});
       if(!response.ok)throw response.status===429?fault(429,'busy'):fault(502,'cloud_failure');
+      if(speech){
+        const audio=Buffer.from(await response.arrayBuffer());
+        if(!audio.length||audio.length>5242880)throw invalid();
+        if(!res.destroyed&&!res.writableEnded)res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':audio.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(audio);
+        return true;
+      }
       const result=await response.json();
       if(transcribe){
         if(typeof result.text!=='string' || !result.text.trim() || result.text.length>8192)throw invalid();

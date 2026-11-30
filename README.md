@@ -34,7 +34,7 @@ For arbitrary speech, enable **Use online translation** in Talk or **Translate o
 The worker and the customer each decide which services may receive their data. The app asks in that participant’s language and remembers each answer for the current job and page session. Changing language settings, reopening the page, or starting another job requires fresh permission. Only the two language choices are saved in preferences. The work slip is saved separately in this browser.
 
 - **Browser recognition** may send microphone audio to the browser’s speech service. Declining leaves the forms and decision buttons available.
-- **Read-aloud** prefers a matching local voice. A remote or unverified voice needs separate consent before receiving the readback text. A failed prompt or handoff stops the microphone turn. Replay or choose on screen.
+- **Read-aloud** prefers a matching local voice. If the device lacks a Marathi voice and the server has an OpenAI key, the app asks permission before sending the Marathi readback text through the server to OpenAI text-to-speech. A failed readback leaves the customer agreement buttons on screen.
 - **MyMemory** receives text and the language pair for opted-in, open-ended translations. Same-language text and bundled phrasebook matches are handled on the phone before checking online permission. The online switch starts off for each job and after a reload.
 - **Optional OpenAI dictation** asks separately about sending an estimate recording and sending the resulting transcript. Both go through the KaamParchi server. Words shared with these services may contain personal details spoken by the user. The proxy keeps its inputs in memory during the request and does not log bodies or keys.
 

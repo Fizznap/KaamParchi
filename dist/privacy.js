@@ -24,6 +24,11 @@ const notices = {
     mr:'खर्चाचे पर्याय सुचवण्यासाठी अंदाजाचा मजकूर या सर्व्हरमार्फत OpenAI कडे पाठवायचा का? नकार दिल्यास फोनवरील नियम वापरू.',
     en:'Send the estimate transcript through this server to OpenAI for field suggestions? Declining uses local parsing.'
   },
+  openaiTts: {
+    hi:'मराठी आवाज के लिए यह पढ़ने का पाठ KaamParchi सर्वर से OpenAI को भेजा जाएगा। अनुमति दें?',
+    mr:'मराठी आवाजासाठी हा मजकूर KaamParchi सर्व्हरमार्फत OpenAI कडे जाईल. परवानगी द्यायची का?',
+    en:'To speak Marathi, this readback text will go through KaamParchi to OpenAI. Allow?'
+  },
   captions: {
     hi:'ऑनलाइन अनुवाद के लिए MyMemory को आपके बोले या लिखे शब्द भेजे जाते हैं, अधूरे वाक्य भी।',
     mr:'ऑनलाइन भाषांतरासाठी तुमचे बोललेले किंवा लिहिलेले शब्द MyMemory कडे जातील, अपूर्ण वाक्येसुद्धा.',

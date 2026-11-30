@@ -33,6 +33,20 @@ test('transcription pins the model, locale and price-free vocabulary',async t=>{
   const r=await post('/api/transcribe?lang=mr',{headers:{'Content-Type':'audio/webm;codecs=opus'},body:'abc'});
   assert.deepEqual(await r.json(),{text:transcript});
 });
+test('Marathi speech uses a fixed voice request and returns private audio',async t=>{
+  const post=await fixture(t,{upstream:async(url,{body})=>{
+    assert.ok(url.endsWith('/audio/speech'));
+    const request=JSON.parse(body);
+    assert.equal(request.model,'gpt-4o-mini-tts');assert.equal(request.voice,'coral');
+    assert.equal(request.response_format,'mp3');assert.match(request.input,/नमस्कार/);
+    assert.match(request.instructions,/Marathi/);
+    return new Response(Buffer.from('fake-mp3'));
+  }});
+  const r=await post('/api/speech?lang=mr',{body:JSON.stringify({text:'नमस्कार'})});
+  assert.equal(r.headers.get('content-type'),'audio/mpeg');assert.equal(r.headers.get('cache-control'),'no-store');
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(),'fake-mp3');
+  assert.equal((await post('/api/speech?lang=hi')).status,400);
+});
 test('structured response uses a fixed model and strict schema; conflicting evidence requires a choice',async t=>{
   const proposed=suggestion();proposed.visit.alternatives=[1500];
   const post=await fixture(t,{upstream:async(url,{body})=>{

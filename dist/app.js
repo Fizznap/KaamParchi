@@ -140,7 +140,20 @@ function listenAs(who,handlers){
   recognize(prefs[who],handlers);
 }
 function speakAs(who,text,lang,done,failed){
-  readAloud(text,lang,done,failed,()=>permits(who,'voice'));
+  readAloud(text,lang,done,()=>{
+    if(lang!=='mr'||!cloudEnabled||!permission(order.id,who,lang,'openaiTts')){failed?.();return;}
+    const job=order.id;
+    fetch('/api/speech?lang=mr',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})
+      .then(response=>{if(!response.ok)throw Error('speech unavailable');return response.blob();})
+      .then(blob=>{
+        if(job!==order.id)return;
+        const url=URL.createObjectURL(blob),audio=new Audio(url);
+        const cleanup=()=>URL.revokeObjectURL(url);
+        audio.onended=()=>{cleanup();done?.();};
+        audio.onerror=()=>{cleanup();failed?.();};
+        audio.play().catch(()=>{cleanup();failed?.();});
+      }).catch(()=>failed?.());
+  },()=>permits(who,'voice'));
 }
 async function translateCaption(text,from,to,options,who){
   const job=order.id,lang=prefs[who];
