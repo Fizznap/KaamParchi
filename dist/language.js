@@ -157,6 +157,19 @@ function fieldMarkers(source) {
   }
   return result;
 }
+// An unlabelled answer belongs only to the single field being requested.
+export function fieldAmounts(text, field, requestedField) {
+  const source = String(text ?? '');
+  const markers = fieldMarkers(source);
+  if (!markers.length) return field === requestedField ? amountChoices(source) : [];
+  const candidates = [];
+  for (const [index, marker] of markers.entries()) {
+    if (marker.key !== field) continue;
+    const end = markers[index + 1]?.start ?? source.length;
+    candidates.push(...amountChoices(source.slice(marker.end, end)));
+  }
+  return [...new Set(candidates)];
+}
 function trimDescription(value) {
   return value.trim().replace(/^(?:(?:job|work|काम)\s*[:=]\s*)/iu,'')
     .replace(/[\s,.:;!?।|。–-]+$/gu,'').trim().slice(0,180);
@@ -291,8 +304,9 @@ export function spoken(lang,key,d={}) {
       return [title + pick(`पहली कुल सीमा ${original} रुपये।`,`मूळ एकूण मर्यादा ${original} रुपये.`,`Original maximum ${original} rupees.`),...entries,bill,payment].join(' ');
     }
     case 'choose': {
+      const fieldName = {visit:['विज़िट','भेट','Visit'],labour:['मज़दूरी','मजुरी','Labour'],parts:['पार्ट्स','पार्ट्स','Parts']}[d.field]?.[i];
       const options = (d.choices || []).map(say).join(pick(' या ',' की ',' or '));
-      return pick(`${options} रुपये? सही रकम बताइए।`,`${options} रुपये? योग्य रक्कम सांगा.`,`${options} rupees? Which amount is correct?`);
+      return (fieldName ? fieldName + ' · ' : '') + pick(`${options} रुपये? सही रकम बताइए।`,`${options} रुपये? योग्य रक्कम सांगा.`,`${options} rupees? Which amount is correct?`);
     }
     case 'retry': return pick('आवाज़ साफ़ नहीं आई। कृपया फिर से बोलिए।','आवाज स्पष्ट ऐकू आला नाही. कृपया पुन्हा सांगा.','I could not hear that clearly. Please say it again.');
     default: return '';

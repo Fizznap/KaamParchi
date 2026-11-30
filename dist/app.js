@@ -1,5 +1,5 @@
-import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,receipt,MAX} from './order.js';
-import {parseEstimate,parseAmount,parseDecision,parseWorkAction,changeReason,amountChoices,spoken} from './language.js';
+import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,receipt,amountOK,MAX} from './order.js';
+import {parseEstimate,parseAmount,parseDecision,parseWorkAction,changeReason,amountChoices,fieldAmounts,spoken} from './language.js';
 import {translateCaption} from './captions.js';
 import {speak,listen,stopVoice,speechInputAvailable} from './voice.js';
 import {paintIcons,icon} from './icons.js';
@@ -77,7 +77,7 @@ function render(){
   if(order.changes.length)slip+='<ul class="changes">'+order.changes.map(c=>'<li>'+esc(money(c.from)+' → '+money(c.to)+' · '+c.status)+'<br>'+esc(c.reason)+'</li>').join('')+'</ul>';
   $('slip').innerHTML=slip;$('samplebox').hidden=Boolean(draftPartial()||order.original);
   let panel='';
-  if(ambiguous){panel=op('Which amount did you mean?','<p>'+esc(spoken(roleLang(),'choose',{choices:ambiguous.choices}))+'</p>',ambiguous.choices.map((n,i)=>btn('choice'+i,money(n),'plain option')).join(''));}
+  if(ambiguous){panel=op('Which amount did you mean?','<p>'+esc(spoken(roleLang(),'choose',{choices:ambiguous.choices,field:ambiguous.field}))+'</p>',ambiguous.choices.map((n,i)=>btn('choice'+i,money(n),'plain option')).join(''));}
   else if(s==='draft'&&draftPartial())panel=op('Complete the estimate','<p class="opcopy">'+esc(spoken(roleLang(),'missing',{field:askField||fields.find(k=>d[k]===null||d[k]==='')||'job'}))+'</p>',btn('editForm','Enter details'));
   else if(s==='review')panel=op('Worker review',line('Visit + labour',money(fixed(order)))+line('Maximum total',money(ceiling(order))),btn('workerConfirm','Confirm estimate','solid')+btn('editForm','Correct a field'));
   else if(s==='handover')panel=op('Customer agreement','<p class="opcopy">'+esc(spoken(roleLang(),'customer',{...d,job:''}))+'</p>',btn('agree','Approve estimate','solid')+btn('edit','Request change'));
@@ -105,7 +105,7 @@ function render(){
 }
 function promptKey(){return {draft:'start',review:'estimate',handover:'customer',active:'active',changeReview:'change',bill:'bill',paymentReview:'payment',receipt:'receipt'}[order.stage];}
 function promptText(lang,description='',reason=''){
-  if(ambiguous)return spoken(lang,'choose',{choices:ambiguous.choices});
+  if(ambiguous)return spoken(lang,'choose',{choices:ambiguous.choices,field:ambiguous.field});
   if(askField)return spoken(lang,'missing',{field:askField});
   const p=order.changes.at(-1)||{};
   return spoken(lang,promptKey(),{...order.draft,job:description,parts:order.cap??order.draft.parts,oldParts:p.from,newParts:p.to,reason,actual:order.actual,paid:order.offered??order.paid,originalParts:order.original?.parts,changes:order.changes});
@@ -191,10 +191,10 @@ function continueVoice(){if(handsFree)runVoice();}
 function next(action,data){move(action,data);continueVoice();}
 function rejectInput(){micFailure('unclear');}
 function amountMethod(text){return /नकद|नगद|रोख|कॅश|कैश|cash/i.test(text)?'Cash':/यूपीआई|युपीआय|upi/i.test(text)?'UPI':'Payment';}
-function disambiguate(values,apply){
-  const choices=[...new Set(values.filter(n=>Number.isSafeInteger(n)&&n>=0&&n<=MAX))];
+function disambiguate(values,apply,field){
+  const choices=[...new Set(values.filter(amountOK))];
   if(choices.length<2)return false;
-  ambiguous={choices,apply};render();continueVoice();return true;
+  ambiguous={choices,apply,field};render();continueVoice();return true;
 }
 function handleUtterance(text,alts){
   if(ambiguous){
@@ -218,11 +218,11 @@ function handleUtterance(text,alts){
     if(s==='review'&&decision==='edit'){next('edit');return;}
     if(askField==='job'&&!parsed.job&&!Object.keys(parsed).length&&text.trim().length>2)parsed.job=text.trim();
     if(askField&&askField!=='job'&&parsed[askField]==null){
-      const n=parseAmount(text);if(n!==null)parsed[askField]=n;
+      const values=fieldAmounts(text,askField,askField).filter(amountOK);
+      if(values.length===1)parsed[askField]=values[0];
     }
     const uncertain=fields.filter(k=>k!=='job').map(k=>{
-      const values=alts.map(t=>parseEstimate(t)[k]).filter(Number.isInteger);
-      if(askField===k||(!values.length&&Object.keys(parsed).filter(f=>f!=='job').length<=1&&text.match(k==='visit'?/विजि|विज़ि|visit/i:k==='labour'?/मज|labour/i:/पार्ट|parts/i)))values.push(...amountChoices(alts));
+      const values=[text,...alts].flatMap(t=>fieldAmounts(t,k,askField)).filter(amountOK);
       return {k,values:[...new Set(values)]};
     }).filter(x=>x.values.length>1);
     function commit(){
@@ -233,7 +233,7 @@ function handleUtterance(text,alts){
     }
     function resolve(i){
       if(i>=uncertain.length){commit();return;}
-      const {k,values}=uncertain[i];disambiguate(values,n=>{parsed[k]=n;resolve(i+1);});
+      const {k,values}=uncertain[i];disambiguate(values,n=>{parsed[k]=n;resolve(i+1);},k);
     }
     resolve(0);return;
   }
