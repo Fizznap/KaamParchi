@@ -34,7 +34,7 @@ class Recognition {
   start(){recognition=this;starts++;this.onstart();}
   abort(){recognition=null;}
 }
-async function boot(saved,failAt=0){
+async function boot(saved,failAt=0,availableMarathi=true){
   starts=0;recognition=null;
   const data=new Map([[key,JSON.stringify(saved)]]);
   const elements=new Map();
@@ -43,7 +43,7 @@ async function boot(saved,failAt=0){
   globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
   globalThis.document={getElementById:el,querySelector:el,querySelectorAll:()=>[],createElement:()=>new Element()};
   globalThis.SpeechSynthesisUtterance=class {constructor(text){this.text=text;}};
-  globalThis.speechSynthesis={getVoices:()=>[{lang:'hi-IN',localService:true},{lang:'mr-IN',localService:true}],
+  globalThis.speechSynthesis={getVoices:()=>[{lang:'hi-IN',localService:true},...(availableMarathi?[{lang:'mr-IN',localService:true}]:[])],
     speak(u){utterances++;queueMicrotask(()=>utterances===failAt?u.onerror():u.onend());},cancel(){}};
   globalThis.window={SpeechRecognition:Recognition,SpeechSynthesisUtterance,speechSynthesis,confirm:()=>true,addEventListener(){}};
   await import('../dist/app.js?boot='+ ++boots);
@@ -65,6 +65,16 @@ test('parts 300 during a labour retry changes only parts',async()=>{
   assert.equal(app.read().draft.labour,null);assert.equal(app.read().draft.parts,300);
   await app.say('चार सौ');assert.equal(app.read().draft.labour,400);
   await app.mic(); // stop the waiting review turn
+});
+test('unavailable Marathi voice leaves customer estimate and decision buttons ready on screen',async()=>{
+  const app=await boot(transition(newOrder(),'draft',draft),0,false);
+  await app.mic();await app.say('yes');
+  assert.equal(app.read().stage,'handover');
+  assert.equal(starts,1);
+  assert.match(app.el('operation').innerHTML,/₹850/);
+  assert.match(app.el('status').textContent,/ग्राहकांनी स्क्रीनवरील मराठी अंदाज वाचावा/);
+  assert.match(app.el('operation').innerHTML,/data-do="agree"/);
+  assert.match(app.el('operation').innerHTML,/data-do="declineEstimate"/);
 });
 test('only the ambiguous visit asks for a choice and neither price is silently applied',async()=>{
   const app=await boot(newOrder());await app.mic();

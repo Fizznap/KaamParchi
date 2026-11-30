@@ -236,9 +236,17 @@ async function runVoice(playOnly=false,overrideLang){
   ]);
   if(current!==turn)return;
   const prefix=(order.stage==='handover'||order.stage==='changeReview')&&handsFree?spoken(prefs.worker,'handoff'):'';
-  function onReadbackFailure(){
+  function onReadbackFailure(who=overrideLang?'customer':actor()){
     if(current!==turn)return;
     stop();
+    if(who==='customer' && order.stage==='handover'){
+      const guidance={
+        hi:'ग्राहक, स्क्रीन पर हिन्दी में अनुमान पढ़ें। मंज़ूर करने या बदलाव माँगने के लिए बटन दबाएँ।',
+        mr:'ग्राहकांनी स्क्रीनवरील मराठी अंदाज वाचावा. मान्य किंवा नकार देण्यासाठी योग्य बटण दाबा.',
+        en:'Customer, read the estimate on screen, then tap approve, decline or request a change.'
+      };
+      message(guidance[prefs.customer]);return;
+    }
     const prompt={
       hi:'आवाज़ नहीं आई। रकम देखकर फिर सुनें या स्क्रीन पर विकल्प चुनें।',
       mr:'आवाज ऐकू आला नाही. रक्कम पाहा. पुन्हा ऐका किंवा स्क्रीनवर पर्याय निवडा.',
@@ -253,9 +261,9 @@ async function runVoice(playOnly=false,overrideLang){
       mode='idle';paintMic();
       if(!playOnly&&handsFree&&order.stage!=='receipt')startListening(who);
       else handsFree=false;
-    },onReadbackFailure);
+    },()=>onReadbackFailure(who));
   };
-  if(prefix)speakAs('worker',prefix,prefs.worker,sayPrompt,onReadbackFailure);else sayPrompt();
+  if(prefix)speakAs('worker',prefix,prefs.worker,sayPrompt,()=>onReadbackFailure('worker'));else sayPrompt();
 }
 function continueVoice(){if(handsFree)runVoice();}
 function next(action,data){move(action,data);continueVoice();}
