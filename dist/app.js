@@ -166,6 +166,16 @@ async function runVoice(playOnly=false,overrideLang){
   ]);
   if(current!==turn)return;
   const prefix=(order.stage==='handover'||order.stage==='changeReview')&&handsFree?spoken(prefs.worker,'handoff'):'';
+  function onReadbackFailure(){
+    if(current!==turn)return;
+    stop();
+    const prompt={
+      hi:'आवाज़ नहीं आई। रकम देखकर फिर सुनें या स्क्रीन पर विकल्प चुनें।',
+      mr:'आवाज ऐकू आला नाही. रक्कम पाहा. पुन्हा ऐका किंवा स्क्रीनवर पर्याय निवडा.',
+      en:'Readback failed. Replay the prompt or choose on screen.'
+    };
+    message(prompt[lang]);
+  }
   const sayPrompt=()=>{
     if(current!==turn)return;
     speak(promptText(lang,job,reason),lang,()=>{
@@ -173,10 +183,9 @@ async function runVoice(playOnly=false,overrideLang){
       mode='idle';paintMic();
       if(!playOnly&&handsFree&&order.stage!=='receipt')startListening(who);
       else handsFree=false;
-    },()=>{if(current!==turn)return;mode='idle';paintMic();message('Read-aloud unavailable for this voice. Use the on-screen prompt.');
-      if(!playOnly&&handsFree&&order.stage!=='receipt')startListening(who);});
+    },onReadbackFailure);
   };
-  if(prefix)speak(prefix,prefs.worker,sayPrompt,sayPrompt);else sayPrompt();
+  if(prefix)speak(prefix,prefs.worker,sayPrompt,onReadbackFailure);else sayPrompt();
 }
 function continueVoice(){if(handsFree)runVoice();}
 function next(action,data){move(action,data);continueVoice();}
