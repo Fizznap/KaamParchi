@@ -14,15 +14,25 @@ const notices = {
     mr:'वाचून दाखवण्यासाठी तुमचा ब्राउझर हा मजकूर त्याच्या आवाज सेवेकडे पाठवू शकतो.',
     en:'Your browser may send the readback text to its voice service.'
   },
+  openaiAudio: {
+    hi:'अनुमान की रिकॉर्डिंग इस सर्वर से OpenAI को शब्द पहचानने के लिए जाएगी।',
+    mr:'अंदाजाचे रेकॉर्डिंग शब्द ओळखण्यासाठी या सर्व्हरमार्फत OpenAI कडे जाईल.',
+    en:'Your estimate audio will go through this server to OpenAI for transcription.'
+  },
+  openaiText: {
+    hi:'खर्च के सुझाव के लिए अनुमान के शब्द इस सर्वर से OpenAI को भेजें? मना करने पर फोन के नियम इस्तेमाल होंगे।',
+    mr:'खर्चाचे पर्याय सुचवण्यासाठी अंदाजाचा मजकूर या सर्व्हरमार्फत OpenAI कडे पाठवायचा का? नकार दिल्यास फोनवरील नियम वापरू.',
+    en:'Send the estimate transcript through this server to OpenAI for field suggestions? Declining uses local parsing.'
+  },
   captions: {
     hi:'ऑनलाइन अनुवाद के लिए MyMemory को आपके बोले या लिखे शब्द भेजे जाते हैं, अधूरे वाक्य भी।',
     mr:'ऑनलाइन भाषांतरासाठी तुमचे बोललेले किंवा लिहिलेले शब्द MyMemory कडे जातील, अपूर्ण वाक्येसुद्धा.',
     en:'Online translation sends your spoken or typed text, including live fragments, to MyMemory.'
   }
 };
-export function permission(job, who, lang, service) {
+export function permission(job, who, lang, service, languagePair = lang) {
 
-  const key=[job,who,lang,service].join('|');
+  const key=[job,who,lang,service,languagePair].join('|');
   if(!permissions.has(key)){
     const roleName={hi:{worker:'कामगार',customer:'ग्राहक'},mr:{worker:'कामगार',customer:'ग्राहक'},en:{worker:'Worker',customer:'Customer'}};
     const question={hi:'इस काम के लिए अनुमति दें?',mr:'या कामासाठी परवानगी द्यायची का?',en:'Allow for this job?'};

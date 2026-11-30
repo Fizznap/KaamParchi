@@ -3,14 +3,22 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
+import {cloudProxy} from './cloud-api.mjs';
+
+const apiKey=process.env.OPENAI_API_KEY;
+const handleCloud=cloudProxy({apiKey});
 const root = fileURLToPath(new URL('./dist/', import.meta.url));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const port = Number(process.env.PORT || 8080);
 const host = process.env.HOST || '127.0.0.1';
-http.createServer(async (req, res) => {
+http.createServer({requestTimeout:30000,headersTimeout:15000,connectionsCheckingInterval:5000},async (req, res) => {
   try {
-    if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
     const url = new URL(req.url, 'http://localhost');
+    if(await handleCloud(req,res,url))return;
+    if(url.pathname==='/api/status' && req.method==='GET'){
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({enabled:Boolean(apiKey)}));return;
+    }
+    if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405).end(); return; }
     const name = decodeURIComponent(url.pathname);
     const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));
     if (!file.startsWith(path.resolve(root) + path.sep)) { res.writeHead(404).end(); return; }

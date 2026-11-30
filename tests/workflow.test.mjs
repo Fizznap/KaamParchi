@@ -25,6 +25,8 @@ let boots=0;
 class Element {
   innerHTML=''; classList={toggle(){}};
   querySelector(){return new Element();}
+  querySelectorAll(){return [];}
+  showModal(){this.open=true;} close(){this.open=false;}
   addEventListener(){} before(){} after(){}
 }
 let recognition, starts=0;
@@ -45,7 +47,7 @@ async function boot(saved,failAt=0){
     speak(u){utterances++;queueMicrotask(()=>utterances===failAt?u.onerror():u.onend());},cancel(){}};
   globalThis.window={SpeechRecognition:Recognition,SpeechSynthesisUtterance,speechSynthesis,confirm:()=>true,addEventListener(){}};
   await import('../dist/app.js?boot='+ ++boots);
-  return {el,read:()=>JSON.parse(data.get(key)),async mic(){el('mic').onclick();await flush();},
+  return {el,replace:o=>data.set(key,JSON.stringify(o)),read:()=>JSON.parse(data.get(key)),async mic(){el('mic').onclick();await flush();},
     async say(text){assert.ok(recognition);recognition.onresult({results:[Object.assign([{transcript:text}],{isFinal:true})]});await flush();}};
 }
 for(const [name,failAt] of [['handoff',1],['proposal',2]]){
@@ -82,3 +84,64 @@ for(const [stage,fixture] of [['handover',handover],['paymentReview',()=>transit
   });
 }
 
+
+async function cloudBrowser(t,reply){
+  let stopped=0;
+  const track={addEventListener(){},stop(){stopped++;}};
+  class Recorder {
+    static isTypeSupported(){return true;}
+    start(){this.state='recording';}
+    stop(){this.state='inactive';this.ondataavailable({data:new Blob(['audio'])});this.onstop();}
+  }
+  function install(key,value){
+    const descriptor=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+    t.after(()=>descriptor?Object.defineProperty(globalThis,key,descriptor):delete globalThis[key]);
+  }
+  install('navigator',{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}});
+  install('MediaRecorder',Recorder);
+  install('fetch',async(path,options)=>path==='/api/status'?Response.json({enabled:true}):reply(path,options));
+  const app=await boot(newOrder());
+  window.MediaRecorder=Recorder;await flush();
+  const click=async key=>{
+    app.el('operation').onclick({target:{closest:()=>({dataset:{do:key}})}});
+    await flush();
+  };
+  await click('cloudStart');await click('cloudFinish');
+  assert.equal(stopped,1);
+  return app;
+}
+test('cloud result for an old stored order revision is discarded before extraction or draft review',async t=>{
+  let deliver;const paths=[];
+  const app=await cloudBrowser(t,path=>{
+    paths.push(path);return new Promise(r=>deliver=r);
+  });
+  const edited={...app.read(),revision:1,draft:{...draft,visit:175}};
+  app.replace(edited);deliver(Response.json({text:'visit 150'}));await flush();
+  assert.deepEqual(app.read(),edited);assert.equal(paths.length,1);assert.ok(!app.el('dialog').open);
+});
+test('extraction failure keeps local transcript choices and cannot confirm an order',async t=>{
+  const app=await cloudBrowser(t,path=>path.includes('transcribe')
+    ?Response.json({text:'yes visit 150 or 1500 labour 400 parts 300'}):new Response(null,{status:503}));
+  await flush();
+  assert.equal(app.el('dialog').open,true);assert.match(app.el('modalbody').innerHTML,/₹1,500/);
+  assert.match(app.el('modalbody').innerHTML,/₹150/);assert.equal(app.read().stage,'draft');
+  assert.deepEqual(app.read().events,[]);assert.equal(app.read().draft.visit,null);
+});
+
+test('permission decisions expire and stay separate across participants, services, jobs and language pairs',async()=>{
+  const {permission,resetPermissions}=await import('../dist/privacy.js');
+  resetPermissions();
+  const prompts=[];
+  globalThis.window={confirm:msg=>{prompts.push(msg);return prompts.length!==1;}};
+  const args=['A','worker','hi','openaiAudio'];
+  assert.equal(permission(...args),false);assert.equal(permission(...args),false);
+  assert.equal(permission('A','customer','hi','openaiAudio'),true);
+  assert.equal(permission('A','worker','mr','openaiAudio'),true);
+  assert.equal(permission('A','worker','hi','openaiText'),true);
+  assert.equal(permission('B','worker','hi','openaiAudio'),true);
+  assert.equal(permission('A','worker','hi','captions','hi>mr'),true);
+  assert.equal(permission('A','worker','hi','captions','hi>en'),true);
+  assert.equal(prompts.length,7);resetPermissions();assert.equal(permission(...args),true);
+  assert.match(prompts[0],/OpenAI/);assert.match(prompts[5],/MyMemory/);
+});

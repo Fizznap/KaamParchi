@@ -157,6 +157,13 @@ function fieldMarkers(source) {
   }
   return result;
 }
+// null means the transcript contains no known field label. Only a targeted prompt can use it.
+export function evidenceForField(text,field,quote){
+  const markers=fieldMarkers(text);
+  if(!markers.length)return null;
+  return markers.some((marker,index)=>marker.key===field &&
+    text.slice(marker.start,markers[index+1]?.start??text.length).includes(quote));
+}
 // An unlabelled answer belongs only to the single field being requested.
 export function fieldAmounts(text, field, requestedField) {
   const source = String(text ?? '');

@@ -1,5 +1,6 @@
 import {newOrder,transition,completeDraft,money,ceiling,fixed,total,balance,receipt,amountOK,MAX} from './order.js';
 import {parseEstimate,parseAmount,parseDecision,parseWorkAction,changeReason,amountChoices,fieldAmounts,spoken} from './language.js';
+import {cloudCopy,recordEstimate,cloudRequest,draftReadings} from './cloud.js';
 import {permission,resetPermissions} from './privacy.js';
 import {translateCaption as lookupCaption} from './captions.js';
 import {speak as readAloud,listen as recognize,stopVoice,speechInputAvailable} from './voice.js';
@@ -21,6 +22,7 @@ const labels={job:'Job description',visit:'Visit charge',labour:'Labour',parts:'
 const numberField=(id,label,value='')=>'<label>'+label+' (₹)<input id="'+id+'" inputmode="numeric" type="number" min="0" max="'+MAX+'" step="1" value="'+esc(value)+'" required></label>';
 const jobKey=()=>order.draft.job;
 let lastCaption=null, captionTimer, captionController, captionVersion=0;
+let cloudEnabled=false, cloudSession=null;
 let tries=0,askField=null,ambiguous=null,mode='idle',handsFree=false,dialogSave=null,turn=0;
 const draftPartial=()=>fields.some(k=>order.draft[k]!==null&&order.draft[k]!=='');
 const actor=()=>['handover','changeReview'].includes(order.stage)?'customer':'worker';
@@ -52,7 +54,11 @@ function move(action,data={}){
   if((action==='propose'||action==='finish')&&next.stage==='changeReview')next.changes.at(-1).lang=prefs.worker;
   order=next;persist(orderKey,order);askField=null;ambiguous=null;tries=0;message('');render();
 }
-function stop(){turn++;handsFree=false;mode='idle';stopVoice();paintMic();}
+function stop(){
+  if(cloudSession){
+    cloudSession.controller.abort();cloudSession=null;message('');render();
+  }
+  turn++;handsFree=false;mode='idle';stopVoice();paintMic();}
 function paintMic(){
   const active=mode!=='idle';$('mic').classList.toggle('listening',mode==='listening');
   $('mic').innerHTML=icon(active?'stop':order.stage==='receipt'?'volume':'mic')+'<span>'+esc(active?(mode==='listening'?'Listening…':'Stop playback'):titles[order.stage][2])+'</span>';
@@ -97,6 +103,11 @@ function render(){
   } else if(s==='bill')panel=op('Final charges',line('Visit charge',money(d.visit))+line('Labour',money(d.labour))+line('Actual parts',money(order.actual))+line('Final bill',money(total(order)),'sumrow'),btn('paymentForm','Enter payment','solid'));
   else if(s==='paymentReview')panel=op('Payment review',line(order.method+' received',money(order.offered))+line('Balance after payment',money(total(order)-order.offered)),btn('pay','Confirm payment','solid')+btn('paymentForm','Correct amount'));
   else if(s==='receipt')panel=op('Dated receipt','<p class="subtle">'+esc(dateStr(order.closed))+'</p><pre class="receipttext">'+esc(receipt(order))+'</pre>',btn('share','Share receipt','solid')+btn('customerReplay','Replay for customer')+btn('new','New work order'));
+  if(cloudEnabled && cloudCopy[prefs.worker] && ['draft','review'].includes(s) && !ambiguous){
+    const copy=cloudCopy[prefs.worker];
+    const controls=cloudSession?(cloudSession.finish?btn('cloudFinish',copy.finish,'solid'):'')+btn('cloudCancel',copy.cancel):btn('cloudStart',copy.start);
+    panel+='<div class="actions">'+controls+'</div>';
+  }
   $('operation').innerHTML=panel;$('operation').hidden=!panel;showCaption();
   if(s==='changeReview'&&!ambiguous){
     const proposal=order.changes.at(-1),reasonElement=$('operation').querySelector('.opcopy');
@@ -124,7 +135,7 @@ async function translateCaption(text,from,to,options,who){
   const job=order.id,lang=prefs[who];
   const local=await lookupCaption(text,from,to,{online:false,signal:options.signal});
   if(local || job!==order.id || lang!==prefs[who] || options.signal?.aborted || !options.online || !prefs.online)return local;
-  if(!permits(who,'captions'))return null;
+  if(!permission(job,who,lang,'captions',from+'>'+to))return null;
   return lookupCaption(text,from,to,options);
 }
 function promptKey(){return {draft:'start',review:'estimate',handover:'customer',active:'active',changeReview:'change',bill:'bill',paymentReview:'payment',receipt:'receipt'}[order.stage];}
@@ -141,12 +152,13 @@ function showCaption(){
 }
 function updateCaption(text,who,partial=false){
   const from=prefs[who],to=prefs[who==='worker'?'customer':'worker'];
-  const current=++captionVersion;
+  const job=order.id,current=++captionVersion;
   clearTimeout(captionTimer);captionController?.abort();
   captionController=new AbortController();
   lastCaption={text,role:who==='worker'?'Worker':'Customer',from,to,partial,translation:'Translating…'};
   showCaption();
   const run=async()=>{
+    if(job!==order.id||current!==captionVersion||!lastCaption||lastCaption.text!==text)return;
     let res;try{res=await translateCaption(text,from,to,{online:prefs.online,signal:captionController.signal},who);}catch{}
     if(current!==captionVersion||!lastCaption)return null;
     lastCaption.translation=res?.text||(prefs.online?'Translation unavailable. Replay or rephrase.':'Open translation in Caption settings for other phrases.');
@@ -364,6 +376,7 @@ function talk(){
     $('utterance').value=text;$('talkresult').textContent=text?'Translating…':'Your translated caption appears here.';
     if(!text.trim())return;
     const go=async()=>{
+      if(local!==seq||current()!==selector||!$('dialog').open)return;
       let res;try{res=await translateCaption(text,from,target,{online:prefs.online,signal:aborter.signal},who);}catch{}
       if(local!==seq||current()!==selector||!$('dialog').open)return;
       translated=res?.text||'';
@@ -400,12 +413,74 @@ function manualEntry(){
     case 'receipt':share();break;
   }
 }
+function currentDraft(id,revision,language){
+  const stored=read(orderKey);
+  return order.id===id && (order.revision||0)===revision && prefs.worker===language &&
+    ['draft','review'].includes(order.stage) && (!stored || (stored.id===id && (stored.revision||0)===revision));
+}
+function reviewCloudDraft(text,suggestion,localOnly,id,revision,language){
+  const readings=draftReadings(text,suggestion,askField), copy=cloudCopy[language];
+  const inputs=fields.map(key=>{
+    const {choices,needsChoice}=readings[key];
+    const value=needsChoice?'':(choices[0]??order.draft[key]??'');
+    const type=key==='job'?'type="text" maxlength="180"':'type="number" inputmode="numeric" min="0" max="'+MAX+'" step="1"';
+    let html='<label>'+esc(copy[key])+'<input id="cloud-'+key+'" '+type+' value="'+esc(value)+'" '+(needsChoice?'required':'')+'></label>';
+    if(needsChoice){
+      html+='<div class="actions">'+choices.map((v,i)=>'<button type="button" class="plain option" data-pick="'+key+'" data-index="'+i+'">'+esc(key==='job'?v:money(v))+'</button>').join('')+'</div>';
+    }
+    return html;
+  }).join('');
+  modal(copy.title,'<p class="modalcopy">'+esc(text)+'</p>'+(localOnly?'<p>'+esc(copy.local)+'</p>':'')+inputs,copy.save,()=>{
+    if(!currentDraft(id,revision,language)){closeDialog();return;}
+    const patch={};
+    for(const key of fields){
+      const input=$('cloud-'+key);
+      if(!input.value.trim())continue;
+      if(key!=='job'&&!amountOK(input.valueAsNumber))throw Error(copy.choose);
+      patch[key]=key==='job'?input.value.trim():input.valueAsNumber;
+    }
+    if(!Object.keys(patch).length)throw Error(copy.choose);
+    formMove('draft',patch);
+  });
+  for(const button of $('modalbody').querySelectorAll('[data-pick]')){
+    button.onclick=()=>{const {pick,index}=button.dataset;$('cloud-'+pick).value=readings[pick].choices[index];};
+  }
+}
+async function startCloudDraft(){
+  const language=prefs.worker, id=order.id, revision=order.revision||0, copy=cloudCopy[language];
+  if(!copy || !cloudEnabled || !currentDraft(id,revision,language) || !permits('worker','openaiAudio'))return;
+  if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder){message(copy.failed);return;}
+  const session={controller:new AbortController(),finish:null};
+  cloudSession=session;render();
+  const current=()=>cloudSession===session && currentDraft(id,revision,language);
+  try{
+    const audio=await recordEstimate(session.controller.signal,finish=>{
+      if(current()){session.finish=finish;render();message(copy.record);}
+    });
+    if(!current())return;
+    session.finish=null;render();message(copy.wait);
+    const {text}=await cloudRequest('transcribe',language,audio,session.controller.signal);
+    if(!current())return;
+    let suggestion=null;
+    if(permits('worker','openaiText')){
+      try{({suggestion}=await cloudRequest('extract',language,text,session.controller.signal));}
+      catch{ /* Keep the transcript available to the local parser. */ }
+    }
+    if(!current())return;
+    cloudSession=null;render();message('');
+    reviewCloudDraft(text,suggestion,!suggestion,id,revision,language);
+  }catch{if(current())message(copy.failed);}
+  finally{if(cloudSession===session){cloudSession=null;render();}}
+}
 function execute(key){
+  if(key==='cloudFinish'){cloudSession?.finish?.();return;}
+  if(key==='cloudCancel'){stop();return;}
   if(key.startsWith('choice')&&ambiguous){
     const index=Number(key.slice(6)),a=ambiguous;stop();ambiguous=null;a.apply(a.choices[index]);return;
   }
   stop();
   switch(key){
+    case 'cloudStart':startCloudDraft();return;
     case 'editForm':manualEdit();return;
     case 'proposeForm':proposeForm();return;
     case 'finishForm':finishForm();return;
@@ -424,7 +499,7 @@ function execute(key){
   runVoice(true);
 }
 $('operation').onclick=e=>{const b=e.target.closest('[data-do]');if(b)try{execute(b.dataset.do);}catch(error){message(error.message);}};
-$('mic').onclick=()=>{if(mode!=='idle'){stop();return;}if(order.stage==='receipt'){runVoice(true);return;}
+$('mic').onclick=()=>{if(cloudSession)stop();if(mode!=='idle'){stop();return;}if(order.stage==='receipt'){runVoice(true);return;}
   if(!speechInputAvailable){message(failureText('unavailable',roleLang()));return;}
   tries=0;handsFree=true;message('');runVoice();
 };
@@ -439,3 +514,8 @@ if(order.stage==='draft'&&draftPartial())askField=fields.find(k=>order.draft[k]=
 saveLanguages();paintIcons();render();persist(orderKey,order);
 
 
+
+// This same-origin check sends no order data. A keyless/offline startup keeps the original controls.
+fetch('/api/status').then(r=>r.ok?r.json():null).then(status=>{
+  if(status?.enabled===true){cloudEnabled=true;render();}
+}).catch(()=>{});
